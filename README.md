@@ -13,3 +13,11 @@ Run:
     python3 ur5_waypoint/task1c.py
 
 Demo video: https://youtu.be/NlEqx58owCg
+
+## eBot Fertilizer Delivery Rover (`ebot_nav/ebot_nav_task1A.py`)
+
+ROS 2 node that drives a mobile rover through predefined waypoints in the
+greenhouse farm, using odometry and an ultrasonic sensor for obstacle
+avoidance, to deliver fertilizer to the plants.
+
+Demo video: https://youtu.be/c5jpy7_l52Q
