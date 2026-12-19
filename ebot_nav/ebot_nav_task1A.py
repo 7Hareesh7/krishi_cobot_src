@@ -7,6 +7,9 @@ Drives the mobile rover through predefined waypoints in the greenhouse farm
 using odometry feedback and a front ultrasonic range sensor, publishing
 velocity commands on /cmd_vel.
 
+Each waypoint is (x, y, yaw): the rover drives to (x, y), then rotates in
+place to the waypoint's yaw before pausing.
+
 Modes:
   WAYPOINT - turn toward the waypoint and drive to it (heading control).
   FORWARD  - after the first waypoint, hold a straight heading along the
@@ -23,12 +26,13 @@ from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import Range
 
-# Predefined waypoints (x, y) in the odom/world frame, in metres.
+# Predefined waypoints (x, y, yaw) in the odom/world frame.
+# x, y in metres; yaw (final orientation) in radians.
 # TODO: replace these example values with your real task waypoints.
 WAYPOINTS = [
-    (0.0, 0.0),    # P1
-    (2.0, 0.0),    # P2
-    (2.0, 2.0),    # P3
+    (0.0, 0.0, 0.0),     # P1
+    (2.0, 0.0, 1.57),    # P2
+    (2.0, 2.0, 3.14),    # P3
 ]
 
 # Topic names (check yours with `ros2 topic list`)
@@ -45,6 +49,7 @@ KP_ANGULAR = 1.5            # heading P gain
 # Tolerances and thresholds
 POSITION_TOLERANCE = 0.15       # waypoint reached (m)
 HEADING_TOLERANCE = 0.10        # aligned with target (rad)
+YAW_TOLERANCE = 0.10            # final waypoint orientation reached (rad)
 TURN_IN_PLACE_ANGLE = 0.4       # rotate without driving above this error (rad)
 OBSTACLE_DIST = 0.60            # warn / slow down below this range (m)
 AVOID_DIST = 0.55               # turn right below this range in FORWARD mode (m)
@@ -92,8 +97,21 @@ class EbotNavNode(Node):
     def stop(self):
         self.publish_cmd(0.0, 0.0)
 
+    def align_to_yaw(self, target_yaw):
+        """Rotate in place until the rover faces the waypoint's target yaw."""
+        while rclpy.ok():
+            rclpy.spin_once(self, timeout_sec=0.01)
+            if self.pose is None:
+                continue
+            yaw_err = normalize_angle(target_yaw - self.pose[2])
+            if abs(yaw_err) < YAW_TOLERANCE:
+                break
+            self.publish_cmd(0.0, KP_ANGULAR * yaw_err)
+            time.sleep(1.0 / self.rate)
+        self.stop()
+
     def go_to_waypoint(self, index, target, forward_mode=False):
-        """Drive to (x, y) target. Uses FORWARD mode for the lane leg if requested."""
+        """Drive to an (x, y, yaw) target. Uses FORWARD mode for the lane leg if requested."""
         mode = 'FORWARD' if forward_mode else 'WAYPOINT'
         hold_yaw = None
 
@@ -109,6 +127,7 @@ class EbotNavNode(Node):
             # --- Waypoint reached ---
             if dist < POSITION_TOLERANCE:
                 self.stop()
+                self.align_to_yaw(target[2])   # rotate to the waypoint orientation
                 self.get_logger().info(f'Reached waypoint {index + 1}')
                 time.sleep(1)  # pause 1 second at waypoint
                 return
